@@ -1,0 +1,588 @@
+openapi: "2.0"
+info:
+  title: RPL System API
+  description: |
+    ## Recognition of Prior Learning — REST API
+
+    Full CRUD and business workflow endpoints for the RPL System.
+
+    ### Business Rules Enforced
+    | Rule   | Description |
+    |--------|-------------|
+    | BR-001 | Max 3 active applications per student |
+    | BR-002 | At least one module request per application |
+    | BR-003 | Verified evidence required before module approval |
+    | BR-004 | Only Pending/UnderReview applications can be withdrawn |
+    | BR-007 | Student NQF level must meet module requirement |
+    | BR-008 | Assessors cannot review their own department's applications |
+
+  version: "1.0.0"
+  contact:
+    email: admin@rpl.ac.za
+
+host: "localhost:5000"
+basePath: "/api"
+schemes:
+  - http
+consumes:
+  - application/json
+produces:
+  - application/json
+
+tags:
+  - name: Students
+    description: Student registration and profile management
+  - name: Applications
+    description: RPL application lifecycle management
+  - name: Assessors
+    description: Assessor management and report submission
+  - name: Modules
+    description: Academic module configuration and eligibility
+  - name: System
+    description: Health and system info
+
+# ─── Reusable Definitions ──────────────────────────────────────────────────────
+
+definitions:
+
+  SuccessResponse:
+    type: object
+    properties:
+      success:
+        type: boolean
+        example: true
+      data:
+        type: object
+
+  ErrorResponse:
+    type: object
+    properties:
+      success:
+        type: boolean
+        example: false
+      error:
+        type: string
+        example: "Resource not found"
+
+  Student:
+    type: object
+    properties:
+      student_id:        { type: string,  example: "STU-001" }
+      full_name:         { type: string,  example: "Thabo Nkosi" }
+      email:             { type: string,  example: "thabo@rpl.ac.za" }
+      phone:             { type: string,  example: "082-111-2222" }
+      status:            { type: string,  example: "Active" }
+      registration_date: { type: string }
+      profile:
+        type: object
+        properties:
+          qualifications:   { type: array,  items: { type: string } }
+          work_experience:  { type: array,  items: { type: string } }
+          institutions:     { type: array,  items: { type: string } }
+
+  Application:
+    type: object
+    properties:
+      application_id:   { type: string,  example: "APP-001" }
+      student_id:       { type: string,  example: "STU-001" }
+      status:           { type: string,  example: "Pending" }
+      submission_date:  { type: string }
+      application_fee:  { type: number,  example: 650.0 }
+      payment_status:   { type: string,  example: "Unpaid" }
+      module_requests:
+        type: array
+        items:
+          type: object
+          properties:
+            module_request_id:     { type: string }
+            module_code:           { type: string, example: "CS301" }
+            module_name:           { type: string }
+            credits:               { type: integer, example: 16 }
+            status:                { type: string, example: "Pending" }
+            justification:         { type: string }
+            has_verified_evidence: { type: boolean }
+
+  Assessor:
+    type: object
+    properties:
+      assessor_id:         { type: string, example: "ASSR-001" }
+      full_name:           { type: string, example: "Prof. Fatima Moosa" }
+      email:               { type: string, example: "fatima@rpl.ac.za" }
+      department:          { type: string, example: "Computer Science" }
+      qualification:       { type: string, example: "PhD CS" }
+      availability_status: { type: string, example: "Available" }
+
+  AssessmentReport:
+    type: object
+    properties:
+      report_id:       { type: string }
+      application_id:  { type: string }
+      assessor_id:     { type: string }
+      recommendation:  { type: string }
+      comments:        { type: string }
+      final_decision:  { type: string, example: "Approved" }
+      creation_date:   { type: string }
+
+  Module:
+    type: object
+    properties:
+      module_code:  { type: string,  example: "CS301" }
+      module_name:  { type: string,  example: "Data Structures & Algorithms" }
+      credits:      { type: integer, example: 16 }
+      faculty:      { type: string,  example: "Engineering" }
+      nqf_level:    { type: integer, example: 6 }
+      is_active:    { type: boolean, example: true }
+
+# ─── Paths ────────────────────────────────────────────────────────────────────
+
+paths:
+
+  # ── System ──────────────────────────────────────────────────────────────────
+
+  /health:
+    get:
+      tags: [System]
+      summary: API health check
+      responses:
+        200:
+          description: API is healthy
+          schema: { $ref: '#/definitions/SuccessResponse' }
+
+  # ── Students ────────────────────────────────────────────────────────────────
+
+  /students:
+    get:
+      tags: [Students]
+      summary: List all registered students
+      responses:
+        200:
+          description: List of students
+          schema:
+            type: object
+            properties:
+              success: { type: boolean }
+              data:
+                type: array
+                items: { $ref: '#/definitions/Student' }
+
+    post:
+      tags: [Students]
+      summary: Register a new student
+      parameters:
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+            required: [student_id, full_name, email]
+            properties:
+              student_id: { type: string, example: "STU-003" }
+              full_name:  { type: string, example: "Sipho Mokoena" }
+              email:      { type: string, example: "sipho@rpl.ac.za" }
+              phone:      { type: string, example: "084-333-4444" }
+      responses:
+        201:
+          description: Student created
+          schema: { $ref: '#/definitions/SuccessResponse' }
+        400:
+          description: Validation error or duplicate email
+          schema: { $ref: '#/definitions/ErrorResponse' }
+
+  /students/{student_id}:
+    get:
+      tags: [Students]
+      summary: Get a student by ID
+      parameters:
+        - { name: student_id, in: path, required: true, type: string }
+      responses:
+        200:
+          description: Student found
+          schema: { $ref: '#/definitions/SuccessResponse' }
+        404:
+          description: Not found
+          schema: { $ref: '#/definitions/ErrorResponse' }
+
+    put:
+      tags: [Students]
+      summary: Update student profile (qualifications, work experience, institutions)
+      parameters:
+        - { name: student_id, in: path, required: true, type: string }
+        - in: body
+          name: body
+          schema:
+            type: object
+            properties:
+              phone:           { type: string }
+              qualifications:  { type: array, items: { type: string } }
+              work_experience: { type: array, items: { type: string } }
+              institutions:    { type: array, items: { type: string } }
+      responses:
+        200: { description: Updated }
+        404: { description: Not found, schema: { $ref: '#/definitions/ErrorResponse' } }
+
+    delete:
+      tags: [Students]
+      summary: Delete a student record
+      parameters:
+        - { name: student_id, in: path, required: true, type: string }
+      responses:
+        200: { description: Deleted }
+        404: { description: Not found, schema: { $ref: '#/definitions/ErrorResponse' } }
+
+  /students/{student_id}/suspend:
+    post:
+      tags: [Students]
+      summary: Suspend a student account
+      parameters:
+        - { name: student_id, in: path, required: true, type: string }
+      responses:
+        200: { description: Suspended }
+        400: { description: Already suspended }
+        404: { description: Not found }
+
+  # ── Applications ────────────────────────────────────────────────────────────
+
+  /applications:
+    get:
+      tags: [Applications]
+      summary: List all applications
+      parameters:
+        - { name: status,     in: query, type: string, description: "Filter by status" }
+        - { name: student_id, in: query, type: string, description: "Filter by student" }
+      responses:
+        200: { description: List of applications }
+
+    post:
+      tags: [Applications]
+      summary: Submit a new RPL application (enforces BR-001, BR-002)
+      parameters:
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+            required: [application_id, student_id, module_requests]
+            properties:
+              application_id: { type: string, example: "APP-001" }
+              student_id:     { type: string, example: "STU-001" }
+              module_requests:
+                type: array
+                items:
+                  type: object
+                  required: [module_request_id, module_code, module_name, credits]
+                  properties:
+                    module_request_id: { type: string, example: "MR-001" }
+                    module_code:       { type: string, example: "CS301" }
+                    module_name:       { type: string, example: "Data Structures" }
+                    credits:           { type: integer, example: 16 }
+                    justification:     { type: string }
+      responses:
+        201: { description: Application submitted }
+        400:
+          description: BR-001 or BR-002 violation
+          schema: { $ref: '#/definitions/ErrorResponse' }
+
+  /applications/stats:
+    get:
+      tags: [Applications]
+      summary: Dashboard statistics
+      responses:
+        200: { description: Stats object with counts by status }
+
+  /applications/{application_id}:
+    get:
+      tags: [Applications]
+      summary: Get application by ID
+      parameters:
+        - { name: application_id, in: path, required: true, type: string }
+      responses:
+        200: { description: Application found }
+        404: { description: Not found }
+
+  /applications/{application_id}/withdraw:
+    post:
+      tags: [Applications]
+      summary: Withdraw an application (BR-004 — only Pending/UnderReview)
+      parameters:
+        - { name: application_id, in: path, required: true, type: string }
+      responses:
+        200: { description: Withdrawn }
+        400: { description: BR-004 violation }
+        404: { description: Not found }
+
+  /applications/{application_id}/status:
+    put:
+      tags: [Applications]
+      summary: Update application status
+      parameters:
+        - { name: application_id, in: path, required: true, type: string }
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status:
+                type: string
+                enum: [Pending, UnderReview, Approved, Rejected, PartiallyApproved]
+      responses:
+        200: { description: Status updated }
+        400: { description: Invalid status }
+        404: { description: Not found }
+
+  /applications/{application_id}/evidence:
+    post:
+      tags: [Applications]
+      summary: Upload evidence to a module request
+      parameters:
+        - { name: application_id, in: path, required: true, type: string }
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+            required: [module_request_id, document_id, file_name, file_type]
+            properties:
+              module_request_id: { type: string }
+              document_id:       { type: string }
+              file_name:         { type: string, example: "Transcript.pdf" }
+              file_type:         { type: string, example: "pdf" }
+              file_url:          { type: string }
+      responses:
+        201: { description: Evidence uploaded }
+        400: { description: Validation error }
+        404: { description: Application or module request not found }
+
+  /applications/{application_id}/evidence/{document_id}/verify:
+    post:
+      tags: [Applications]
+      summary: Verify or reject evidence (BR-003 support)
+      parameters:
+        - { name: application_id, in: path, required: true, type: string }
+        - { name: document_id,    in: path, required: true, type: string }
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+            required: [action]
+            properties:
+              action:
+                type: string
+                enum: [verify, reject]
+              reason: { type: string }
+      responses:
+        200: { description: Document status updated }
+        400: { description: Invalid action }
+        404: { description: Not found }
+
+  /applications/{application_id}/module-requests/{mr_id}/approve:
+    post:
+      tags: [Applications]
+      summary: Approve a module request (BR-003 — verified evidence required)
+      parameters:
+        - { name: application_id, in: path, required: true, type: string }
+        - { name: mr_id,          in: path, required: true, type: string }
+      responses:
+        200: { description: Module request approved }
+        400:
+          description: BR-003 — no verified evidence
+          schema: { $ref: '#/definitions/ErrorResponse' }
+        404: { description: Not found }
+
+  # ── Assessors ───────────────────────────────────────────────────────────────
+
+  /assessors:
+    get:
+      tags: [Assessors]
+      summary: List all assessors
+      parameters:
+        - { name: available, in: query, type: boolean, description: "Filter to available only" }
+      responses:
+        200: { description: List of assessors }
+
+    post:
+      tags: [Assessors]
+      summary: Register a new assessor
+      parameters:
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+            required: [assessor_id, full_name, email, department]
+            properties:
+              assessor_id:   { type: string, example: "ASSR-003" }
+              full_name:     { type: string, example: "Dr. Priya Naidoo" }
+              email:         { type: string, example: "priya@rpl.ac.za" }
+              department:    { type: string, example: "Mathematics" }
+              qualification: { type: string, example: "PhD Mathematics" }
+      responses:
+        201: { description: Assessor created }
+        400: { description: Validation error }
+
+  /assessors/{assessor_id}:
+    get:
+      tags: [Assessors]
+      summary: Get assessor by ID
+      parameters:
+        - { name: assessor_id, in: path, required: true, type: string }
+      responses:
+        200: { description: Assessor found }
+        404: { description: Not found }
+
+  /assessors/{assessor_id}/assign:
+    post:
+      tags: [Assessors]
+      summary: Assign assessor to application (BR-008 enforced)
+      parameters:
+        - { name: assessor_id, in: path, required: true, type: string }
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+            required: [application_id]
+            properties:
+              application_id: { type: string, example: "APP-001" }
+      responses:
+        200: { description: Assignment confirmed }
+        400: { description: Validation or BR-008 error }
+        404: { description: Assessor not found }
+
+  /assessors/{assessor_id}/reports:
+    post:
+      tags: [Assessors]
+      summary: Submit assessment report and decision
+      parameters:
+        - { name: assessor_id, in: path, required: true, type: string }
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+            required: [application_id, recommendation, comments, decision]
+            properties:
+              application_id: { type: string, example: "APP-001" }
+              recommendation: { type: string, example: "Approve all modules" }
+              comments:       { type: string, example: "Strong evidence portfolio." }
+              decision:
+                type: string
+                enum: [Approved, Rejected, PartiallyApproved, Deferred]
+      responses:
+        201: { description: Report submitted }
+        400: { description: Validation error }
+        404: { description: Assessor not found }
+
+  /assessors/{assessor_id}/availability:
+    put:
+      tags: [Assessors]
+      summary: Update assessor availability
+      parameters:
+        - { name: assessor_id, in: path, required: true, type: string }
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status:
+                type: string
+                enum: [Available, Unavailable, OnLeave]
+      responses:
+        200: { description: Updated }
+        400: { description: Invalid status }
+        404: { description: Not found }
+
+  # ── Modules ─────────────────────────────────────────────────────────────────
+
+  /modules:
+    get:
+      tags: [Modules]
+      summary: List academic modules
+      parameters:
+        - { name: active_only, in: query, type: boolean }
+        - { name: faculty,     in: query, type: string }
+      responses:
+        200: { description: List of modules }
+
+    post:
+      tags: [Modules]
+      summary: Create a new academic module
+      parameters:
+        - in: body
+          name: body
+          required: true
+          schema:
+            type: object
+            required: [module_code, module_name, credits, faculty, nqf_level]
+            properties:
+              module_code:  { type: string,  example: "ML501" }
+              module_name:  { type: string,  example: "Machine Learning" }
+              credits:      { type: integer, example: 20 }
+              faculty:      { type: string,  example: "Engineering" }
+              nqf_level:    { type: integer, example: 7 }
+      responses:
+        201: { description: Module created }
+        400: { description: Duplicate code or validation error }
+
+  /modules/{module_code}:
+    get:
+      tags: [Modules]
+      summary: Get module by code
+      parameters:
+        - { name: module_code, in: path, required: true, type: string, example: "CS301" }
+      responses:
+        200: { description: Module found }
+        404: { description: Not found }
+
+    put:
+      tags: [Modules]
+      summary: Update module details
+      parameters:
+        - { name: module_code, in: path, required: true, type: string }
+        - in: body
+          name: body
+          schema:
+            type: object
+            properties:
+              module_name: { type: string }
+              credits:     { type: integer }
+              faculty:     { type: string }
+              nqf_level:   { type: integer }
+      responses:
+        200: { description: Updated }
+        404: { description: Not found }
+
+    delete:
+      tags: [Modules]
+      summary: Deactivate a module (soft delete)
+      parameters:
+        - { name: module_code, in: path, required: true, type: string }
+      responses:
+        200: { description: Deactivated }
+        404: { description: Not found }
+
+  /modules/{module_code}/eligibility:
+    get:
+      tags: [Modules]
+      summary: Check student NQF eligibility for a module (BR-007)
+      parameters:
+        - { name: module_code,        in: path,  required: true, type: string }
+        - { name: student_nqf_level,  in: query, required: true, type: integer,
+            description: "Student's NQF level" }
+      responses:
+        200:
+          description: Eligibility result
+          schema:
+            type: object
+            properties:
+              module_code:        { type: string }
+              module_nqf_level:   { type: integer }
+              student_nqf_level:  { type: integer }
+              eligible:           { type: boolean }
+              reason:             { type: string }
+        400: { description: Missing or invalid NQF level }
+        404: { description: Module not found }
